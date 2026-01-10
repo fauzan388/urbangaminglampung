@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Link Editor</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Custom scrollbar untuk sidebar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+
+        /* Penyelarasan Font untuk Editor */
+        .editor-font {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+            font-size: 1rem;
+            line-height: 1.625;
+        }
+    
+
+        /* Drag & Drop Overlay */
+        .drop-overlay {
+            position: fixed;
+            inset: 0;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            background: rgba(15, 23, 42, 0.45);
+            z-index: 9999;
+            backdrop-filter: blur(2px);
+        }
+        .drop-overlay.active { display: flex; }
+</style>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-800 font-sans flex flex-col md:flex-row overflow-hidden">
+
+    <!-- Area Utama Editor -->
+    <div class="flex-1 flex flex-col h-screen p-4 md:p-6">
+        <header class="mb-4 flex justify-between items-center">
+            <div>
+                <h1 class="text-2xl font-bold text-indigo-600 flex items-center gap-2">
+                    <i data-lucide="link" class="w-6 h-6"></i>
+                    Smart Link Editor
+                </h1>
+                <p class="text-sm text-slate-500">
+                    Auto-detect & Smart Select (mengabaikan ' dan ,)
+                </p>
+            </div>
+            
+            <div class="flex gap-2">
+                
+                <label class="flex items-center gap-1 px-3 py-1.5 bg-white border border-slate-300 rounded-md text-sm font-medium hover:bg-slate-50 transition-colors cursor-pointer">
+                    <i data-lucide="upload" class="w-4 h-4"></i>
+                    Open
+                    <input id="file-input" type="file" class="hidden" multiple accept=".ts,.tsx,.html,.txt,text/plain,text/html,application/typescript" />
+                </label>
+                <button onclick="saveFile()" class="flex items-center gap-1 px-3 py-1.5 bg-indigo-600 text-white rounded-md text-sm font-medium hover:bg-indigo-700 transition-colors">
+                    <i data-lucide="save" class="w-4 h-4"></i>
+                    Save (Shift+S)
+                </button>
+<button onclick="copyText()" id="btn-copy" class="flex items-center gap-1 px-3 py-1.5 bg-white border border-slate-300 rounded-md text-sm font-medium hover:bg-slate-50 transition-colors">
+                    <i data-lucide="copy" class="w-4 h-4"></i>
+                    <span id="label-copy">Salin</span>
+                </button>
+                <button onclick="clearText()" class="flex items-center gap-1 px-3 py-1.5 bg-white border border-red-200 text-red-600 rounded-md text-sm font-medium hover:bg-red-50 transition-colors">
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    Hapus
+                </button>
+            </div>
+        </header>
+
+        <!-- Container Editor -->
+        <div class="flex-1 relative bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:border-indigo-500 transition-all">
+            
+            <!-- 1. Backdrop (Layer Belakang) - Untuk Visual Garis Bawah -->
+            <!-- pointer-events-none agar klik tembus ke textarea -->
+            <div id="backdrop" class="absolute inset-0 p-6 whitespace-pre-wrap break-words editor-font pointer-events-none text-transparent bg-transparent z-0 overflow-hidden" aria-hidden="true"></div>
+
+            <!-- 2. Textarea (Layer Depan) - Untuk Input User -->
+            <!-- text-slate-700/80 agar sedikit transparan sehingga highlight di belakang terlihat menyatu -->
+            <textarea 
+                id="editor" 
+                class="absolute inset-0 w-full h-full p-6 resize-none outline-none editor-font z-10 bg-transparent text-slate-700/80 caret-slate-900" 
+                spellcheck="false"
+                placeholder="Ketik atau tempel teks di sini..."
+            >'https://wppals.com/wp-content/uploads/2021/11/2734794-1.jpg', 
+
+Coba double-click link di atas. Tanda kutip dan koma tidak akan ikut.
+
+Contoh lain: www.google.com, atau 'https://github.com'</textarea>
+
+            <div class="absolute bottom-4 right-6 z-20 text-xs text-slate-400 bg-white/90 px-2 py-1 rounded shadow-sm border border-slate-100 pointer-events-none">
+                Coba double-click link di dalam tanda kutip '...'
+            </div>
+        </div>
+    </div>
+
+    <!-- Sidebar Deteksi Link -->
+    <div class="w-full md:w-80 bg-white border-l border-slate-200 h-auto md:h-screen flex flex-col">
+        <div class="p-6 flex-1 overflow-y-auto">
+            <h2 class="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-4 flex items-center gap-2">
+                Link Bersih 
+                <span id="link-count" class="bg-indigo-100 text-indigo-700 text-xs px-2 py-0.5 rounded-full">0</span>
+            </h2>
+
+            <div id="links-container" class="space-y-3">
+                <!-- Link items akan dimasukkan di sini oleh JS -->
+            </div>
+            
+            <div id="empty-state" class="text-center py-10 text-slate-400 hidden">
+                <i data-lucide="link" class="w-8 h-8 mx-auto mb-2 opacity-50"></i>
+                <p class="text-sm">Belum ada link ditemukan.</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Inisialisasi ---
+        const editor = document.getElementById('editor');
+        const backdrop = document.getElementById('backdrop');
+        const linksContainer = document.getElementById('links-container');
+        const linkCountBadge = document.getElementById('link-count');
+        const emptyState = document.getElementById('empty-state');
+        const btnCopy = document.getElementById('btn-copy');
+        const labelCopy = document.getElementById('label-copy');
+
+        
+
+        // --- File Handling (Drag & Drop + Save) ---
+        const fileInput = document.getElementById('file-input');
+        const dropOverlay = document.getElementById('drop-overlay');
+
+        let currentFileName = 'untitled.txt';
+        let currentFileHandle = null;
+
+        const allowedExt = new Set(['ts', 'tsx', 'html', 'txt']);
+
+        function getExt(name) {
+            const parts = (name || '').split('.');
+            return parts.length > 1 ? parts.pop().toLowerCase() : '';
+        }
+
+        function pickDefaultNameFromExt(ext) {
+            if (ext === 'ts' || ext === 'tsx') return `untitled.${ext}`;
+            if (ext === 'html') return 'index.html';
+            return 'untitled.txt';
+        }
+
+        function isAllowedFile(file) {
+            const ext = getExt(file.name);
+            return allowedExt.has(ext);
+        }
+
+        function showDropOverlay() {
+            if (dropOverlay) dropOverlay.classList.add('active');
+        }
+        function hideDropOverlay() {
+            if (dropOverlay) dropOverlay.classList.remove('active');
+        }
+
+        async function openFileFromBlob(file) {
+            if (!isAllowedFile(file)) {
+                alert(`File tidak didukung: ${file.name}
+Support: .ts .tsx .html .txt`);
+                return;
+            }
+            const text = await file.text();
+            editor.value = text;
+            currentFileName = file.name || pickDefaultNameFromExt(getExt(file.name));
+            currentFileHandle = null;
+            updateAll();
+        }
+
+        // File input (optional)
+        if (fileInput) {
+            fileInput.addEventListener('change', async (e) => {
+                const files = Array.from(e.target.files || []);
+                if (!files.length) return;
+
+                if (files.length === 1) {
+                    await openFileFromBlob(files[0]);
+                } else {
+                    const supported = files.filter(isAllowedFile);
+                    if (!supported.length) {
+                        alert('Tidak ada file supported. Support: .ts .tsx .html .txt');
+                        return;
+                    }
+                    const chunks = [];
+                    for (const f of supported) {
+                        chunks.push(`/* ===== FILE: ${f.name} ===== */\n`);
+                        chunks.push(await f.text());
+                        chunks.push('\n\n');
+                    }
+                    editor.value = chunks.join('');
+                    currentFileName = 'multiple-files.txt';
+                    currentFileHandle = null;
+                    updateAll();
+                }
+                fileInput.value = '';
+            });
+        }
+
+        // Drag & drop (global)
+        let dragDepth = 0;
+
+        window.addEventListener('dragenter', (e) => {
+            e.preventDefault();
+            dragDepth++;
+            showDropOverlay();
+        });
+
+        window.addEventListener('dragover', (e) => {
+            e.preventDefault();
+        });
+
+        window.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            dragDepth--;
+            if (dragDepth <= 0) {
+                dragDepth = 0;
+                hideDropOverlay();
+            }
+        });
+
+        window.addEventListener('drop', async (e) => {
+            e.preventDefault();
+            dragDepth = 0;
+            hideDropOverlay();
+
+            const dt = e.dataTransfer;
+            if (!dt) return;
+
+            const files = Array.from(dt.files || []);
+            if (!files.length) return;
+
+            if (files.length === 1) {
+                await openFileFromBlob(files[0]);
+            } else {
+                const supported = files.filter(isAllowedFile);
+                if (!supported.length) {
+                    alert('Tidak ada file supported. Support: .ts .tsx .html .txt');
+                    return;
+                }
+                const chunks = [];
+                for (const f of supported) {
+                    chunks.push(`/* ===== FILE: ${f.name} ===== */\n`);
+                    chunks.push(await f.text());
+                    chunks.push('\n\n');
+                }
+                editor.value = chunks.join('');
+                currentFileName = 'multiple-files.txt';
+                currentFileHandle = null;
+                updateAll();
+            }
+        });
+
+        async function saveFile() {
+            const text = editor.value;
+
+            // Prefer File System Access API (Chrome/Edge)
+            if ('showSaveFilePicker' in window) {
+                try {
+                    const ext = getExt(currentFileName) || 'txt';
+                    const suggested = currentFileName || pickDefaultNameFromExt(ext);
+
+                    if (!currentFileHandle) {
+                        currentFileHandle = await window.showSaveFilePicker({
+                            suggestedName: suggested,
+                            types: [
+                                {
+                                    description: 'Text Files',
+                                    accept: {
+                                        'text/plain': ['.txt', '.ts', '.tsx'],
+                                        'text/html': ['.html'],
+                                    },
+                                },
+                            ],
+                        });
+                    }
+
+                    const writable = await currentFileHandle.createWritable();
+                    await writable.write(text);
+                    await writable.close();
+
+                    if (currentFileHandle && currentFileHandle.name) {
+                        currentFileName = currentFileHandle.name;
+                    }
+
+                    toastMini('Saved ✅');
+                    return;
+                } catch (err) {
+                    if (err && err.name === 'AbortError') return;
+                    console.error(err);
+                    alert('Gagal save via File System Access API.');
+                }
+            }
+
+            // Fallback: download
+            const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = currentFileName || 'untitled.txt';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(a.href);
+
+            toastMini('Downloaded ✅');
+        }
+
+        // Shortcut Shift+S
+        window.addEventListener('keydown', (e) => {
+            if (e.shiftKey && (e.key === 'S' || e.key === 's')) {
+                e.preventDefault();
+                saveFile();
+            }
+        });
+
+        function toastMini(msg) {
+            const el = document.createElement('div');
+            el.textContent = msg;
+            el.className = 'fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-sm px-3 py-2 rounded-lg shadow-lg z-[10000]';
+            document.body.appendChild(el);
+            setTimeout(() => el.remove(), 1400);
+        }
+// Regex: Ambil apapun KECUALI spasi, kutip, atau koma
+        const urlRegex = /(https?:\/\/[^\s"',]+|www\.[^\s"',]+|[a-zA-Z0-9-]+\.[a-zA-Z]{2,}(\/[^\s"',]*)?)/g;
+
+        // --- Logic Utama ---
+
+        function init() {
+            lucide.createIcons();
+            updateAll();
+        }
+
+        function updateAll() {
+            const text = editor.value;
+            renderHighlights(text);
+            detectLinks(text);
+        }
+
+        // 1. Render Highlight (Backdrop)
+        function renderHighlights(text) {
+            // Kita perlu escape HTML agar aman dan sesuai tampilan
+            // Tapi kita harus lakukan manual karena kita akan inject span HTML
+            
+            let resultHTML = '';
+            let lastIndex = 0;
+            let match;
+            
+            // Reset regex state
+            const regex = new RegExp(urlRegex);
+
+            while ((match = regex.exec(text)) !== null) {
+                // Teks biasa sebelum link (di-escape)
+                const before = text.substring(lastIndex, match.index);
+                resultHTML += escapeHtml(before);
+
+                // Link (di-escape lalu dibungkus span)
+                const linkText = match[0];
+                resultHTML += `<span class="text-indigo-600 underline decoration-2 underline-offset-2">${escapeHtml(linkText)}</span>`;
+
+                lastIndex = regex.lastIndex;
+            }
+
+            // Sisa teks setelah link terakhir
+            const remaining = text.substring(lastIndex);
+            resultHTML += escapeHtml(remaining);
+
+            // Tambahkan <br> jika berakhiran newline agar scrolling sync
+            if (text.endsWith('\n')) {
+                resultHTML += '<br>';
+            }
+
+            backdrop.innerHTML = resultHTML;
+        }
+
+        // 2. Deteksi Link untuk Sidebar
+        function detectLinks(text) {
+            const matches = text.match(urlRegex) || [];
+            // Filter unik & bersihkan trailing punctuation (titik di akhir kalimat)
+            const uniqueLinks = [...new Set(matches)].map(link => link.replace(/[.,]$/, ''));
+            
+            renderSidebar(uniqueLinks);
+        }
+
+        function renderSidebar(links) {
+            linkCountBadge.textContent = links.length;
+            linksContainer.innerHTML = '';
+
+            if (links.length === 0) {
+                emptyState.classList.remove('hidden');
+            } else {
+                emptyState.classList.add('hidden');
+                links.forEach(link => {
+                    const finalUrl = link.startsWith('http') ? link : `https://${link}`;
+                    
+                    const item = document.createElement('div');
+                    item.className = 'group p-3 bg-slate-50 rounded-lg border border-slate-100 hover:border-indigo-200 transition-colors flex items-start justify-between gap-2';
+                    item.innerHTML = `
+                        <div class="flex-1 min-w-0">
+                            <p class="text-sm font-medium text-slate-700 truncate" title="${link}">
+                                ${escapeHtml(link)}
+                            </p>
+                        </div>
+                        <a href="${finalUrl}" target="_blank" rel="noopener noreferrer" class="text-slate-400 hover:text-indigo-600 p-1">
+                            <i data-lucide="external-link" class="w-4 h-4"></i>
+                        </a>
+                    `;
+                    linksContainer.appendChild(item);
+                });
+                lucide.createIcons(); // Refresh icons di elemen baru
+            }
+        }
+
+        // 3. Double Click Logic (Smart Selection)
+        editor.addEventListener('dblclick', (e) => {
+            const textarea = e.target;
+            const value = textarea.value;
+            const cursor = textarea.selectionStart;
+
+            // Cari batas awal (Mundur sampai ketemu delimiter)
+            let start = cursor;
+            const delimiterRegex = /[\s,']/; 
+            
+            while (start > 0 && !delimiterRegex.test(value[start - 1])) {
+                start--;
+            }
+
+            // Cari batas akhir (Maju sampai ketemu delimiter)
+            let end = cursor;
+            while (end < value.length && !delimiterRegex.test(value[end])) {
+                end++;
+            }
+
+            const selectedText = value.substring(start, end);
+            const isUrl = urlRegex.test(selectedText);
+
+            if (isUrl) {
+                // Hapus titik di akhir jika terbawa
+                let finalEnd = end;
+                if (value[end - 1] === '.') {
+                    finalEnd--;
+                }
+                textarea.setSelectionRange(start, finalEnd);
+            }
+        });
+
+        // --- Event Listeners & Utilities ---
+
+        editor.addEventListener('input', updateAll);
+        
+        // Sync Scroll
+        editor.addEventListener('scroll', () => {
+            backdrop.scrollTop = editor.scrollTop;
+            backdrop.scrollLeft = editor.scrollLeft;
+        });
+
+        function copyText() {
+            navigator.clipboard.writeText(editor.value);
+            // Ubah icon/text sementara
+            const originalIcon = btnCopy.innerHTML;
+            btnCopy.innerHTML = `<i data-lucide="check" class="w-4 h-4 text-green-500"></i> <span class="text-slate-800">Tersalin</span>`;
+            lucide.createIcons();
+            
+            setTimeout(() => {
+                btnCopy.innerHTML = `<i data-lucide="copy" class="w-4 h-4"></i> <span id="label-copy">Salin</span>`;
+                lucide.createIcons();
+            }, 2000);
+        }
+
+        function clearText() {
+            if (confirm('Yakin ingin menghapus semua teks?')) {
+                editor.value = '';
+                updateAll();
+            }
+        }
+
+        function escapeHtml(unsafe) {
+            return unsafe
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        // Jalankan saat load
+        window.addEventListener('DOMContentLoaded', init);
+
+    </script>
+
+    <!-- Drop Overlay -->
+    <div id="drop-overlay" class="drop-overlay">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-lg px-6 py-4 text-center max-w-md">
+            <div class="text-lg font-semibold text-slate-800">Drop file to open</div>
+            <div class="text-sm text-slate-500 mt-1">Supported: .ts, .tsx, .html, .txt</div>
+        </div>
+    </div>
+
+</body>
+</html>
